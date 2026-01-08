@@ -1,0 +1,2 @@
+-- Intentionally empty for production-style auth.
+-- Create users via /api/auth/register

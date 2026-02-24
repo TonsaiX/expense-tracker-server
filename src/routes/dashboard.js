@@ -1,28 +1,29 @@
-import express from "express";
-import { z } from "zod";
-import { query } from "../db.js";
-import { requireAuth } from "../middleware/authMiddleware.js";
+import express from "express"; // นำเข้า express เพื่อสร้างแอปพลิเคชันและจัดการ routing
+import { z } from "zod"; // นำเข้า zod สำหรับการตรวจสอบและแปลงข้อมูล
+import { query } from "../db.js"; // นำเข้าฟังก์ชัน query สำหรับเชื่อมต่อฐานข้อมูล
+import { requireAuth } from "../middleware/authMiddleware.js"; // นำเข้ามิดเดิลแวร์สำหรับการตรวจสอบการยืนยันตัวตน
 
-const router = express.Router();
-router.use(requireAuth);
+const router = express.Router(); // สร้าง instance ของ express.Router() สำหรับจัดการ routing
+router.use(requireAuth); // ใช้มิดเดิลแวร์ requireAuth ในทุกเส้นทางของ router นี้
 
+// ฟังก์ชัน monthRange ใช้ในการคำนวณวันเริ่มต้นและวันสิ้นสุดของเดือนจากค่า yyyy-mm
 function monthRange(yyyyMm) {
-  const [y, m] = yyyyMm.split("-").map((v) => Number(v));
-  const start = new Date(Date.UTC(y, m - 1, 1));
-  const end = new Date(Date.UTC(y, m, 1)); // next month start (exclusive)
-  return { start, end };
+  const [y, m] = yyyyMm.split("-").map((v) => Number(v)); // แยกปีและเดือนจาก input yyyy-mm
+  const start = new Date(Date.UTC(y, m - 1, 1)); // วันที่ 1 ของเดือน
+  const end = new Date(Date.UTC(y, m, 1)); // วันที่ 1 ของเดือนถัดไป
+  return { start, end }; // คืนค่าช่วงเริ่มต้นและสิ้นสุดของเดือน
 }
 
 // GET /api/dashboard/summary?month=YYYY-MM  (legacy monthly)
 router.get("/summary", async (req, res) => {
   const schema = z.object({
-    month: z.string().regex(/^\d{4}-\d{2}$/).optional()
+    month: z.string().regex(/^\d{4}-\d{2}$/).optional() // ตรวจสอบ query parameter ว่าเป็นปี-เดือนที่ถูกต้องหรือไม่
   });
-  const parsed = schema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid query" });
+  const parsed = schema.safeParse(req.query); // ตรวจสอบว่า query ถูกต้องหรือไม่
+  if (!parsed.success) return res.status(400).json({ message: "Invalid query" }); // ส่ง error 400 หาก query ไม่ถูกต้อง
 
-  const month = parsed.data.month ?? new Date().toISOString().slice(0, 7);
-  const { start, end } = monthRange(month);
+  const month = parsed.data.month ?? new Date().toISOString().slice(0, 7); // หากไม่มี month ให้ใช้เดือนปัจจุบัน
+  const { start, end } = monthRange(month); // คำนวณวันเริ่มต้นและสิ้นสุดของเดือน
 
   const r = await query(
     `
@@ -34,7 +35,7 @@ router.get("/summary", async (req, res) => {
       AND occurred_on >= $2::date
       AND occurred_on <  $3::date
     `,
-    [req.user.id, start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)]
+    [req.user.id, start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)] // ดึงข้อมูลงบประมาณจากฐานข้อมูล
   );
 
   const income = Number(r.rows[0].income_total);
@@ -42,20 +43,20 @@ router.get("/summary", async (req, res) => {
 
   res.json({
     month,
-    incomeTotal: income,
-    expenseTotal: expense,
-    netMonthly: income - expense
+    incomeTotal: income, // ส่งข้อมูลรายได้
+    expenseTotal: expense, // ส่งข้อมูลการใช้จ่าย
+    netMonthly: income - expense // ส่งข้อมูลผลต่างระหว่างรายได้และการใช้จ่าย
   });
 });
 
 // ✅ NEW: GET /api/dashboard/summary-range?start=YYYY-MM-DD&end=YYYY-MM-DD  (end exclusive)
 router.get("/summary-range", async (req, res) => {
   const schema = z.object({
-    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ตรวจสอบว่า start date เป็นรูปแบบที่ถูกต้อง
+    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) // ตรวจสอบว่า end date เป็นรูปแบบที่ถูกต้อง
   });
-  const parsed = schema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid query" });
+  const parsed = schema.safeParse(req.query); // ตรวจสอบ query parameter
+  if (!parsed.success) return res.status(400).json({ message: "Invalid query" }); // ส่ง error 400 หาก query ไม่ถูกต้อง
 
   const { start, end } = parsed.data;
 
@@ -69,7 +70,7 @@ router.get("/summary-range", async (req, res) => {
       AND occurred_on >= $2::date
       AND occurred_on <  $3::date
     `,
-    [req.user.id, start, end]
+    [req.user.id, start, end] // ดึงข้อมูลจากฐานข้อมูลในช่วงวันที่ที่กำหนด
   );
 
   const income = Number(r.rows[0].income_total);
@@ -78,9 +79,9 @@ router.get("/summary-range", async (req, res) => {
   res.json({
     start,
     end,
-    incomeTotal: income,
-    expenseTotal: expense,
-    net: income - expense
+    incomeTotal: income, // ส่งข้อมูลรายได้
+    expenseTotal: expense, // ส่งข้อมูลการใช้จ่าย
+    net: income - expense // ส่งข้อมูลผลต่างระหว่างรายได้และการใช้จ่าย
   });
 });
 
@@ -93,21 +94,21 @@ router.get("/balance", async (req, res) => {
     FROM transactions
     WHERE user_id = $1
     `,
-    [req.user.id]
+    [req.user.id] // คำนวณผลต่างระหว่างรายได้และการใช้จ่ายตลอดเวลา
   );
 
-  res.json({ netAllTime: Number(r.rows[0].net_all_time) });
+  res.json({ netAllTime: Number(r.rows[0].net_all_time) }); // ส่งผลลัพธ์ทั้งหมด
 });
 
 // GET /api/dashboard/calendar?start=YYYY-MM-DD&end=YYYY-MM-DD  (end exclusive)
 router.get("/calendar", async (req, res) => {
   const schema = z.object({
-    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ตรวจสอบ start date
+    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) // ตรวจสอบ end date
   });
 
-  const parsed = schema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid query" });
+  const parsed = schema.safeParse(req.query); // ตรวจสอบ query parameter
+  if (!parsed.success) return res.status(400).json({ message: "Invalid query" }); // ส่ง error 400 หาก query ไม่ถูกต้อง
 
   const { start, end } = parsed.data;
 
@@ -120,7 +121,7 @@ router.get("/calendar", async (req, res) => {
       AND occurred_on <  $3::date
     ORDER BY occurred_on ASC, created_at ASC
     `,
-    [req.user.id, start, end]
+    [req.user.id, start, end] // ดึงข้อมูลการทำธุรกรรมในช่วงวันที่ที่กำหนด
   );
 
   const map = new Map();
@@ -140,28 +141,27 @@ router.get("/calendar", async (req, res) => {
   res.json({
     start,
     end,
-    days: Array.from(map.entries()).map(([date, items]) => ({ date, items }))
+    days: Array.from(map.entries()).map(([date, items]) => ({ date, items })) // จัดกลุ่มข้อมูลตามวัน
   });
 });
 
 // ✅ NEW: GET /api/dashboard/series?start=YYYY-MM-DD&end=YYYY-MM-DD&bucket=day|month
 // - bucket=day   -> group by occurred_on (for monthly view)
 // - bucket=month -> group by month (for yearly view)
-// ✅ NEW: GET /api/dashboard/series?start=YYYY-MM-DD&end=YYYY-MM-DD&bucket=day|month
 router.get("/series", async (req, res) => {
   const schema = z.object({
-    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    bucket: z.enum(["day", "month"])
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ตรวจสอบ start date
+    end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), // ตรวจสอบ end date
+    bucket: z.enum(["day", "month"]) // ตรวจสอบ bucket ว่าจะเป็น day หรือ month
   });
 
-  const parsed = schema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ message: "Invalid query" });
+  const parsed = schema.safeParse(req.query); // ตรวจสอบ query parameter
+  if (!parsed.success) return res.status(400).json({ message: "Invalid query" }); // ส่ง error 400 หาก query ไม่ถูกต้อง
 
   const { start, end, bucket } = parsed.data;
 
   if (bucket === "day") {
-    // ✅ return YYYY-MM-DD as string (no timezone shift)
+    // หาก bucket เป็น "day" ให้แสดงผลตามวัน
     const r = await query(
       `
       SELECT
@@ -175,7 +175,7 @@ router.get("/series", async (req, res) => {
       GROUP BY key
       ORDER BY key ASC
       `,
-      [req.user.id, start, end]
+      [req.user.id, start, end] // ดึงข้อมูลการทำธุรกรรมตามวัน
     );
 
     return res.json({
@@ -190,8 +190,7 @@ router.get("/series", async (req, res) => {
     });
   }
 
-  // bucket === "month"
-  // ✅ return YYYY-MM as string (no timezone shift)
+  // หาก bucket เป็น "month" ให้แสดงผลตามเดือน
   const r = await query(
     `
     SELECT
@@ -205,7 +204,7 @@ router.get("/series", async (req, res) => {
     GROUP BY key
     ORDER BY key ASC
     `,
-    [req.user.id, start, end]
+    [req.user.id, start, end] // ดึงข้อมูลการทำธุรกรรมตามเดือน
   );
 
   return res.json({
@@ -220,5 +219,4 @@ router.get("/series", async (req, res) => {
   });
 });
 
-
-export default router;
+export default router; // ส่งออก router สำหรับใช้งานในส่วนอื่น ๆ
